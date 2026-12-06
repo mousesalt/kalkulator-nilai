@@ -1,5 +1,5 @@
 # Kalkulator Nilai & Deskripsi TP e-Rapor SMK
-
+![Header](img.jpg)
 Aplikasi web mandiri (*single-file web application*) berbasis HTML, CSS, dan Vanilla JavaScript untuk membantu guru SMK mengolah nilai **Formatif (Harian)** dan **Sumatif (Lingkup Materi & ASAS)** menjadi nilai bulat siap input ke **e-Rapor SMK**, lengkap dengan pemetaan otomatis **Tujuan Pembelajaran (TP)** serta ekspor langsung ke file **Microsoft Excel (`.xlsx`)**.
 
 ---
