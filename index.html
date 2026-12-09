@@ -466,8 +466,12 @@
     /* Weight Grid */
     .weight-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       gap: 10px;
+    }
+
+    .attendance-grid {
+      margin-bottom: 8px;
     }
 
     .input-unit {
@@ -1238,7 +1242,7 @@
         padding: 16px 16px 20px;
       }
       .weight-grid {
-        grid-template-columns: 1fr 1fr 1fr;
+        grid-template-columns: repeat(2, 1fr);
         gap: 7px;
       }
       .sumatif-split {
@@ -1296,6 +1300,7 @@
             <ul class="mode-features">
               <li><span class="check">&#10003;</span> Kelola daftar Tujuan Pembelajaran (TP) mapel</li>
               <li><span class="check">&#10003;</span> Generator otomatis deskripsi capaian e-Rapor</li>
+              <li><span class="check">&#10003;</span> Perhitungan nilai kehadiran semester</li>
               <li><span class="check">&#10003;</span> Simpan otomatis &amp; unduh Excel (.xlsx) format lengkap</li>
             </ul>
           </div>
@@ -1383,10 +1388,17 @@
               <input type="number" id="batasKktp" value="75" min="0" max="100" step="1" />
             </div>
           </div>
+          <div class="field-mini full-only">
+            <label for="bobotKehadiran">Bobot Kehadiran</label>
+            <div class="input-unit">
+              <input type="number" id="bobotKehadiran" value="10" min="0" max="100" step="1" />
+              <span>%</span>
+            </div>
+          </div>
         </div>
 
         <div id="weightWarning" class="weight-warning" role="alert">
-          Perhatian: Total bobot saat ini <span id="totalWeightText">100</span>%. Pastikan total Bobot Formatif + Sumatif = 100%.
+          Perhatian: Total bobot saat ini <span id="totalWeightText">100</span>%. Total bobot Formatif, Sumatif, dan Kehadiran harus 100%.
         </div>
       </section>
 
@@ -1468,6 +1480,31 @@
               />
               <div id="infoSumatifTotal" class="avg-info muted">Rata-rata sumatif: -</div>
             </div>
+          </div>
+
+          <!-- Input Kehadiran Semester (Khusus Versi Penuh) -->
+          <div class="panel full-only" aria-label="Input Kehadiran Semester">
+            <div class="panel-top">
+              <span class="panel-title">Kehadiran Selama Satu Semester</span>
+              <span class="score-hint">Dihitung otomatis menjadi nilai 0–100</span>
+            </div>
+            <div class="sumatif-split attendance-grid">
+              <div class="score-group">
+                <div class="score-label-row">
+                  <label for="totalPertemuan">Total Pertemuan</label>
+                  <span class="score-hint">Satu semester</span>
+                </div>
+                <input type="number" id="totalPertemuan" class="score-input" min="1" step="1" inputmode="numeric" placeholder="Contoh: 40" />
+              </div>
+              <div class="score-group">
+                <div class="score-label-row">
+                  <label for="jumlahHadir">Jumlah Hadir</label>
+                  <span class="score-hint">Kehadiran siswa</span>
+                </div>
+                <input type="number" id="jumlahHadir" class="score-input" min="0" step="1" inputmode="numeric" placeholder="Contoh: 36" />
+              </div>
+            </div>
+            <div id="infoKehadiran" class="avg-info muted">Masukkan total pertemuan dan jumlah hadir. Rumus: jumlah hadir ÷ total pertemuan × 100.</div>
           </div>
 
           <!-- Pemetaan Capaian TP (Khusus Versi Penuh) -->
@@ -1553,6 +1590,9 @@
                 <th>Nama Siswa</th>
                 <th class="td-center">Formatif</th>
                 <th class="td-center">Sumatif</th>
+                <th class="td-center full-only">Total Pertemuan</th>
+                <th class="td-center full-only">Jumlah Hadir</th>
+                <th class="td-center full-only">Nilai Kehadiran</th>
                 <th class="td-center">Nilai Akhir</th>
                 <th class="td-center">e-Rapor</th>
                 <th>Status</th>
@@ -1595,6 +1635,7 @@
       const elTahun = document.getElementById("inputTahun");
       const elBobotF = document.getElementById("bobotFormatif");
       const elBobotS = document.getElementById("bobotSumatif");
+      const elBobotKehadiran = document.getElementById("bobotKehadiran");
       const elKktp = document.getElementById("batasKktp");
       const elWeightWarning = document.getElementById("weightWarning");
       const elTotalWeightText = document.getElementById("totalWeightText");
@@ -1611,6 +1652,9 @@
       const elInputF = document.getElementById("inputFormatif");
       const elInputSumatifLm = document.getElementById("inputSumatifLm");
       const elInputAsas = document.getElementById("inputAsas");
+      const elTotalPertemuan = document.getElementById("totalPertemuan");
+      const elJumlahHadir = document.getElementById("jumlahHadir");
+      const elInfoKehadiran = document.getElementById("infoKehadiran");
       const elInfoF = document.getElementById("infoFormatif");
       const elInfoSumatifLm = document.getElementById("infoSumatifLm");
       const elInfoSumatifTotal = document.getElementById("infoSumatifTotal");
@@ -1643,6 +1687,10 @@
 
       // State Aplikasi
       let currentMode = "full"; // "simple" | "full"
+      // Mode Biasa tetap memakai bobot lama; Mode Penuh menyisihkan bobot kehadiran.
+      let simpleWeights = { f: 60, s: 40 };
+      let fullAttendanceWeight = 10;
+      let fullRatioF = 0.6;
       let tpList = [];
       let tpStatusMap = {};
       let tpManualOverride = false;
@@ -1668,6 +1716,43 @@
           .replace(/"/g, "&quot;");
       }
 
+      function setFullModeWeightInputs() {
+        const attendanceWeight = Math.min(100, Math.max(0, Number(fullAttendanceWeight) || 0));
+        const remaining = 100 - attendanceWeight;
+        const ratio = Math.min(1, Math.max(0, Number(fullRatioF) || 0));
+        const f = remaining * ratio;
+        const sum = remaining - f;
+        elBobotKehadiran.value = String(Number(attendanceWeight.toFixed(2)));
+        elBobotF.value = String(Number(f.toFixed(2)));
+        elBobotS.value = String(Number(sum.toFixed(2)));
+      }
+
+      function applyWeightsForMode() {
+        if (currentMode === "simple") {
+          elBobotF.value = String(simpleWeights.f);
+          elBobotS.value = String(simpleWeights.s);
+        } else {
+          setFullModeWeightInputs();
+        }
+      }
+
+      function updateFullRatioFromEditedWeight(editedField) {
+        const remaining = 100 - Math.min(100, Math.max(0, Number(fullAttendanceWeight) || 0));
+        if (remaining <= 0) {
+          fullRatioF = 0.6;
+          setFullModeWeightInputs();
+          return;
+        }
+        if (editedField === "f") {
+          const f = Math.min(remaining, Math.max(0, Number(elBobotF.value) || 0));
+          fullRatioF = f / remaining;
+        } else {
+          const sum = Math.min(remaining, Math.max(0, Number(elBobotS.value) || 0));
+          fullRatioF = (remaining - sum) / remaining;
+        }
+        setFullModeWeightInputs();
+      }
+
       function updateLandingStorageInfo() {
         const count = savedStudents.length;
         elLandingStorageText.textContent =
@@ -1685,6 +1770,7 @@
         elAppView.classList.remove("hidden");
 
         const isSimple = currentMode === "simple";
+        applyWeightsForMode();
         elAppView.classList.toggle("mode-simple", isSimple);
         elAppView.classList.toggle("mode-full", !isSimple);
 
@@ -1705,7 +1791,7 @@
           elPanel1Title.textContent = "1. Pengaturan Bobot Nilai & KKTP";
         } else {
           elAppMainTitle.textContent = "Kalkulator Nilai & Deskripsi TP e-Rapor SMK";
-          elAppSubTitle.textContent = "Pengolahan Nilai Formatif, Sumatif (ASAS), Pemetaan Tujuan Pembelajaran & Ekspor Excel (.xlsx)";
+          elAppSubTitle.textContent = "Pengolahan Nilai Formatif, Sumatif (ASAS), Kehadiran Semester, Pemetaan Tujuan Pembelajaran & Ekspor Excel (.xlsx)";
           elPanel1Title.textContent = "1. Identitas Mata Pelajaran, Bobot & KKTP";
         }
 
@@ -1743,6 +1829,10 @@
               tahun: elTahun.value,
               bobotF: elBobotF.value,
               bobotS: elBobotS.value,
+              simpleBobotF: simpleWeights.f,
+              simpleBobotS: simpleWeights.s,
+              fullAttendanceWeight: fullAttendanceWeight,
+              fullRatioF: fullRatioF,
               kktp: elKktp.value
             },
             tpList: tpList,
@@ -1771,6 +1861,17 @@
             if (typeof parsed.meta.tahun === "string") elTahun.value = parsed.meta.tahun;
             if (parsed.meta.bobotF !== undefined) elBobotF.value = parsed.meta.bobotF;
             if (parsed.meta.bobotS !== undefined) elBobotS.value = parsed.meta.bobotS;
+            const legacyF = Number(parsed.meta.bobotF ?? 60);
+            const legacyS = Number(parsed.meta.bobotS ?? 40);
+            simpleWeights.f = Number(parsed.meta.simpleBobotF ?? legacyF) || 0;
+            simpleWeights.s = Number(parsed.meta.simpleBobotS ?? legacyS) || 0;
+            fullAttendanceWeight = Number(parsed.meta.fullAttendanceWeight ?? 10);
+            const legacyTotal = legacyF + legacyS;
+            fullRatioF = Number(parsed.meta.fullRatioF ?? (legacyTotal > 0 ? legacyF / legacyTotal : 0.6));
+            if (!Number.isFinite(fullAttendanceWeight)) fullAttendanceWeight = 10;
+            if (!Number.isFinite(fullRatioF)) fullRatioF = 0.6;
+            fullAttendanceWeight = Math.min(100, Math.max(0, fullAttendanceWeight));
+            fullRatioF = Math.min(1, Math.max(0, fullRatioF));
             if (parsed.meta.kktp !== undefined) elKktp.value = parsed.meta.kktp;
           }
           if (Array.isArray(parsed.tpList) && parsed.tpList.length > 0) {
@@ -1903,20 +2004,26 @@
       }
 
       function updatePresetHighlight() {
-        const bf = parseFloat(elBobotF.value);
-        const bs = parseFloat(elBobotS.value);
+        const bf = parseFloat(elBobotF.value) || 0;
+        const bs = parseFloat(elBobotS.value) || 0;
+        const baseTotal = bf + bs;
         presetButtons.forEach((btn) => {
           const pf = parseFloat(btn.dataset.f);
           const ps = parseFloat(btn.dataset.s);
-          btn.classList.toggle("active", bf === pf && bs === ps);
+          const presetTotal = pf + ps;
+          const active = currentMode === "full"
+            ? baseTotal > 0 && presetTotal > 0 && Math.abs((bf / baseTotal) - (pf / presetTotal)) < 0.001
+            : Math.abs(bf - pf) < 0.001 && Math.abs(bs - ps) < 0.001;
+          btn.classList.toggle("active", active);
         });
       }
 
       function calculateAll() {
         const bf = parseFloat(elBobotF.value) || 0;
         const bs = parseFloat(elBobotS.value) || 0;
+        const bk = currentMode === "full" ? (parseFloat(elBobotKehadiran.value) || 0) : 0;
         const kktp = parseFloat(elKktp.value) || 0;
-        const totalBobot = Math.round((bf + bs) * 100) / 100;
+        const totalBobot = Math.round((bf + bs + bk) * 100) / 100;
 
         if (totalBobot !== 100) {
           elTotalWeightText.textContent = totalBobot;
@@ -1932,10 +2039,9 @@
         if (listF.length > 0) {
           avgF = listF.reduce((a, b) => a + b, 0) / listF.length;
           elInfoF.classList.remove("muted");
-          elInfoF.textContent =
-            listF.length === 1
-              ? `Nilai formatif: ${avgF.toFixed(2)}`
-              : `Rata-rata dari ${listF.length} nilai: ${avgF.toFixed(2)}`;
+          elInfoF.textContent = listF.length === 1
+            ? `Nilai formatif: ${avgF.toFixed(2)}`
+            : `Rata-rata dari ${listF.length} nilai: ${avgF.toFixed(2)}`;
         } else {
           elInfoF.classList.add("muted");
           elInfoF.textContent = "Masukkan satu atau beberapa nilai harian/tugas.";
@@ -1944,7 +2050,6 @@
         // 2. Sumatif
         const listSlm = parseScoreList(elInputSumatifLm.value);
         const listAsas = parseScoreList(elInputAsas.value);
-
         if (listSlm.length > 0) {
           const avgSlm = listSlm.reduce((a, b) => a + b, 0) / listSlm.length;
           elInfoSumatifLm.classList.remove("muted");
@@ -1965,54 +2070,78 @@
           elInfoSumatifTotal.textContent = "Rata-rata sumatif: -";
         }
 
-        if (avgF === null || avgS === null) {
+        // 3. Kehadiran hanya dihitung pada Versi Penuh.
+        let totalPertemuan = null;
+        let jumlahHadir = null;
+        let nilaiKehadiran = null;
+        let attendanceValid = true;
+        if (currentMode === "full") {
+          const rawTotal = elTotalPertemuan.value.trim();
+          const rawHadir = elJumlahHadir.value.trim();
+          totalPertemuan = rawTotal === "" ? null : Number(rawTotal);
+          jumlahHadir = rawHadir === "" ? null : Number(rawHadir);
+
+          if (totalPertemuan === null || jumlahHadir === null) {
+            attendanceValid = false;
+            elInfoKehadiran.classList.add("muted");
+            elInfoKehadiran.textContent = "Masukkan total pertemuan dan jumlah hadir agar nilai akhir dapat dihitung.";
+          } else if (!Number.isInteger(totalPertemuan) || !Number.isInteger(jumlahHadir) || totalPertemuan <= 0 || jumlahHadir < 0 || jumlahHadir > totalPertemuan) {
+            attendanceValid = false;
+            elInfoKehadiran.classList.add("muted");
+            elInfoKehadiran.textContent = "Data kehadiran tidak valid. Total pertemuan harus lebih dari 0 dan jumlah hadir tidak boleh melebihi total pertemuan.";
+          } else {
+            nilaiKehadiran = (jumlahHadir / totalPertemuan) * 100;
+            elInfoKehadiran.classList.remove("muted");
+            elInfoKehadiran.textContent = `Nilai kehadiran: ${nilaiKehadiran.toFixed(2)} (${jumlahHadir} dari ${totalPertemuan} pertemuan)`;
+          }
+        }
+
+        if (avgF === null || avgS === null || !attendanceValid) {
           currentCalculation = null;
           elNilaiBulat.textContent = "-";
           elNilaiDesimal.textContent = "-";
           elBadgeStatus.className = "badge badge-neutral";
-          elBadgeStatus.textContent = "Menunggu Input Nilai";
+          elBadgeStatus.textContent = currentMode === "full" && !attendanceValid
+            ? "Lengkapi Data Kehadiran"
+            : "Menunggu Input Nilai";
           elBadgePredikat.style.display = "none";
           if (!tpManualOverride) {
-            tpList.forEach((tp) => {
-              tpStatusMap[tp.id] = true;
-            });
+            tpList.forEach((tp) => { tpStatusMap[tp.id] = true; });
           }
           renderTpMapping(true);
-          if (!descManualEdited) {
-            elPreviewDeskripsi.value = "";
-          }
+          if (!descManualEdited) elPreviewDeskripsi.value = "";
           return;
         }
 
-        const rawFinal = (avgF * bf + avgS * bs) / 100;
+        const rawFinal = currentMode === "full"
+          ? (avgF * bf + avgS * bs + nilaiKehadiran * bk) / 100
+          : (avgF * bf + avgS * bs) / 100;
         const roundedFinal = Math.round(rawFinal);
         const isTuntas = roundedFinal >= kktp;
         const predikat = getPredikat(roundedFinal);
 
         if (!tpManualOverride) {
-          tpList.forEach((tp) => {
-            tpStatusMap[tp.id] = isTuntas;
-          });
+          tpList.forEach((tp) => { tpStatusMap[tp.id] = isTuntas; });
         }
         renderTpMapping(isTuntas);
-
-        if (!descManualEdited) {
-          elPreviewDeskripsi.value = buildDeskripsiErapor(roundedFinal, kktp);
-        }
+        if (!descManualEdited) elPreviewDeskripsi.value = buildDeskripsiErapor(roundedFinal, kktp);
 
         currentCalculation = {
           formatif: avgF,
           sumatif: avgS,
+          totalPertemuan,
+          jumlahHadir,
+          nilaiKehadiran,
+          bobotKehadiran: bk,
           desimal: rawFinal,
           bulat: roundedFinal,
           tuntas: isTuntas,
-          predikat: predikat,
-          kktp: kktp
+          predikat,
+          kktp
         };
 
         elNilaiBulat.textContent = roundedFinal;
         elNilaiDesimal.textContent = rawFinal.toFixed(2);
-
         if (isTuntas) {
           elBadgeStatus.className = "badge badge-pass";
           elBadgeStatus.textContent = `\u2713 Tuntas / Memenuhi KKTP (${kktp})`;
@@ -2020,7 +2149,6 @@
           elBadgeStatus.className = "badge badge-fail";
           elBadgeStatus.textContent = `\u2715 Belum Tuntas / Perlu Remedial (< ${kktp})`;
         }
-
         elBadgePredikat.style.display = "inline-flex";
         elBadgePredikat.textContent = `Predikat: ${predikat}`;
       }
@@ -2117,27 +2245,65 @@
 
       presetButtons.forEach((btn) => {
         btn.addEventListener("click", () => {
-          elBobotF.value = btn.dataset.f;
-          elBobotS.value = btn.dataset.s;
+          const pf = parseFloat(btn.dataset.f) || 60;
+          const ps = parseFloat(btn.dataset.s) || 40;
+          if (currentMode === "simple") {
+            simpleWeights = { f: pf, s: ps };
+            applyWeightsForMode();
+          } else {
+            fullRatioF = pf / (pf + ps || 100);
+            setFullModeWeightInputs();
+          }
           persistState();
           calculateAll();
         });
       });
 
-      [elMapel, elKelas, elTahun, elBobotF, elBobotS, elKktp].forEach((el) => {
+      [elMapel, elKelas, elTahun, elKktp].forEach((el) => {
         el.addEventListener("input", () => {
           persistState();
           calculateAll();
         });
       });
 
-      [elInputF, elInputSumatifLm, elInputAsas].forEach((el) => {
+      elBobotF.addEventListener("input", () => {
+        if (currentMode === "simple") {
+          simpleWeights.f = Math.min(100, Math.max(0, Number(elBobotF.value) || 0));
+          persistState();
+        } else {
+          updateFullRatioFromEditedWeight("f");
+          persistState();
+        }
+        calculateAll();
+      });
+
+      elBobotS.addEventListener("input", () => {
+        if (currentMode === "simple") {
+          simpleWeights.s = Math.min(100, Math.max(0, Number(elBobotS.value) || 0));
+          persistState();
+        } else {
+          updateFullRatioFromEditedWeight("s");
+          persistState();
+        }
+        calculateAll();
+      });
+
+      elBobotKehadiran.addEventListener("input", () => {
+        fullAttendanceWeight = Math.min(100, Math.max(0, Number(elBobotKehadiran.value) || 0));
+        setFullModeWeightInputs();
+        persistState();
+        calculateAll();
+      });
+
+      [elInputF, elInputSumatifLm, elInputAsas, elTotalPertemuan, elJumlahHadir].forEach((el) => {
         el.addEventListener("input", calculateAll);
       });
 
       elBtnCopy.addEventListener("click", () => {
         if (!currentCalculation) {
-          showToast("Isi nilai Formatif dan Sumatif terlebih dahulu");
+          showToast(currentMode === "full"
+            ? "Lengkapi nilai Formatif, Sumatif, dan data Kehadiran terlebih dahulu"
+            : "Isi nilai Formatif dan Sumatif terlebih dahulu");
           return;
         }
         copyTextToClipboard(String(currentCalculation.bulat), () => {
@@ -2169,7 +2335,7 @@
           ? `3. Rekapitulasi Nilai Siswa (<span id="recapCount">${savedStudents.length}</span> Siswa)`
           : `4. Rekapitulasi Nilai &amp; Deskripsi TP (<span id="recapCount">${savedStudents.length}</span> Siswa)`;
 
-        const colSpan = isSimple ? 8 : 9;
+        const colSpan = isSimple ? 8 : 12;
         if (savedStudents.length === 0) {
           elRecapBody.innerHTML = `
             <tr class="empty-row">
@@ -2183,6 +2349,11 @@
           .map((item, idx) => {
             const statusClass = item.tuntas ? "pass" : "fail";
             const statusText = item.tuntas ? "Tuntas" : "Remedial";
+            const attendanceColsHtml = isSimple
+              ? ""
+              : `<td class="td-center">${item.totalPertemuan ?? "-"}</td>
+                 <td class="td-center">${item.jumlahHadir ?? "-"}</td>
+                 <td class="td-center">${Number.isFinite(Number(item.nilaiKehadiran)) ? Number(item.nilaiKehadiran).toFixed(2) : "-"}</td>`;
             const descColHtml = isSimple
               ? ""
               : `<td class="td-desc">${escapeHtml(item.deskripsi || "-")}</td>`;
@@ -2192,6 +2363,7 @@
                 <td><strong>${escapeHtml(item.nama)}</strong></td>
                 <td class="td-center">${item.formatif.toFixed(2)}</td>
                 <td class="td-center">${item.sumatif.toFixed(2)}</td>
+                ${attendanceColsHtml}
                 <td class="td-center">${item.desimal.toFixed(2)}</td>
                 <td class="td-center td-bold">${item.bulat}</td>
                 <td><span class="status-pill ${statusClass}">${statusText}</span></td>
@@ -2207,8 +2379,14 @@
 
       function handleSaveStudent() {
         if (!currentCalculation) {
-          showToast("Masukkan nilai Formatif & Sumatif (ASAS) dulu");
-          elInputF.focus();
+          showToast(currentMode === "full"
+            ? "Lengkapi nilai Formatif, Sumatif, total pertemuan, dan jumlah hadir"
+            : "Masukkan nilai Formatif & Sumatif (ASAS) dulu");
+          if (currentMode === "full" && (!elTotalPertemuan.value || !elJumlahHadir.value)) {
+            elTotalPertemuan.focus();
+          } else {
+            elInputF.focus();
+          }
           return;
         }
         const rawNama = elNamaSiswa.value.trim();
@@ -2221,6 +2399,10 @@
           nama: nama,
           formatif: currentCalculation.formatif,
           sumatif: currentCalculation.sumatif,
+          totalPertemuan: currentCalculation.totalPertemuan,
+          jumlahHadir: currentCalculation.jumlahHadir,
+          nilaiKehadiran: currentCalculation.nilaiKehadiran,
+          bobotKehadiran: currentCalculation.bobotKehadiran,
           desimal: currentCalculation.desimal,
           bulat: currentCalculation.bulat,
           tuntas: currentCalculation.tuntas,
@@ -2236,6 +2418,8 @@
         elInputF.value = "";
         elInputSumatifLm.value = "";
         elInputAsas.value = "";
+        elTotalPertemuan.value = "";
+        elJumlahHadir.value = "";
         tpManualOverride = false;
         descManualEdited = false;
         tpStatusMap = {};
@@ -2245,7 +2429,7 @@
 
       elBtnSave.addEventListener("click", handleSaveStudent);
 
-      [elNamaSiswa, elInputF, elInputSumatifLm, elInputAsas].forEach((inputEl) => {
+      [elNamaSiswa, elInputF, elInputSumatifLm, elInputAsas, elTotalPertemuan, elJumlahHadir].forEach((inputEl) => {
         inputEl.addEventListener("keydown", (e) => {
           if (e.key === "Enter") {
             e.preventDefault();
@@ -2270,6 +2454,8 @@
         elInputF.value = "";
         elInputSumatifLm.value = "";
         elInputAsas.value = "";
+        elTotalPertemuan.value = "";
+        elJumlahHadir.value = "";
         tpManualOverride = false;
         descManualEdited = false;
         tpStatusMap = {};
@@ -2297,6 +2483,7 @@
           "Nama Siswa",
           "Rata-rata Formatif",
           "Rata-rata Sumatif",
+          ...(isSimple ? [] : ["Total Pertemuan", "Jumlah Hadir", "Nilai Kehadiran"]),
           "Nilai Akhir",
           "Nilai e-Rapor",
           "Status KKTP",
@@ -2310,6 +2497,7 @@
             s.nama,
             s.formatif.toFixed(2),
             s.sumatif.toFixed(2),
+            ...(isSimple ? [] : [s.totalPertemuan ?? "-", s.jumlahHadir ?? "-", Number.isFinite(Number(s.nilaiKehadiran)) ? Number(s.nilaiKehadiran).toFixed(2) : "-"]),
             s.desimal.toFixed(2),
             s.bulat,
             s.tuntas ? "Tuntas" : "Belum Tuntas",
@@ -2452,9 +2640,21 @@
           sheetRowsXml += `<row r="${rowNum}"${htAttr}>${cellsXml}</row>`;
         });
 
-        const tpColXml = includeTpCol
-          ? `<col min="9" max="9" width="58" customWidth="1"/>`
-          : "";
+        const columnsXml = includeTpCol
+          ? `<col min="1" max="1" width="6" customWidth="1"/>
+             <col min="2" max="2" width="28" customWidth="1"/>
+             <col min="3" max="4" width="16" customWidth="1"/>
+             <col min="5" max="7" width="15" customWidth="1"/>
+             <col min="8" max="8" width="14" customWidth="1"/>
+             <col min="9" max="9" width="15" customWidth="1"/>
+             <col min="10" max="11" width="16" customWidth="1"/>
+             <col min="12" max="12" width="58" customWidth="1"/>`
+          : `<col min="1" max="1" width="6" customWidth="1"/>
+             <col min="2" max="2" width="28" customWidth="1"/>
+             <col min="3" max="4" width="16" customWidth="1"/>
+             <col min="5" max="5" width="14" customWidth="1"/>
+             <col min="6" max="6" width="15" customWidth="1"/>
+             <col min="7" max="8" width="16" customWidth="1"/>`;
 
         return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
@@ -2462,17 +2662,7 @@
     <sheetView workbookViewId="0"/>
   </sheetViews>
   <sheetFormatPr defaultRowHeight="20"/>
-  <cols>
-    <col min="1" max="1" width="6" customWidth="1"/>
-    <col min="2" max="2" width="28" customWidth="1"/>
-    <col min="3" max="3" width="16" customWidth="1"/>
-    <col min="4" max="4" width="16" customWidth="1"/>
-    <col min="5" max="5" width="14" customWidth="1"/>
-    <col min="6" max="6" width="15" customWidth="1"/>
-    <col min="7" max="7" width="16" customWidth="1"/>
-    <col min="8" max="8" width="16" customWidth="1"/>
-    ${tpColXml}
-  </cols>
+  <cols>${columnsXml}</cols>
   <sheetData>${sheetRowsXml}</sheetData>
 </worksheet>`;
       }
@@ -2556,7 +2746,7 @@
               null,
               null,
               { v: "Bobot Penilaian", s: 2 },
-              { v: `: Formatif ${bf}% | Sumatif ${bs}%`, s: 0 }
+              { v: `: Formatif ${bf}% | Sumatif ${bs}% | Kehadiran ${parseFloat(elBobotKehadiran.value) || 0}%`, s: 0 }
             ]
           });
           rows.push({
@@ -2600,6 +2790,9 @@
               { v: "Nama Peserta Didik", s: 3 },
               { v: "Rata-rata Formatif", s: 3 },
               { v: "Rata-rata Sumatif", s: 3 },
+              { v: "Total Pertemuan", s: 3 },
+              { v: "Jumlah Hadir", s: 3 },
+              { v: "Nilai Kehadiran", s: 3 },
               { v: "Nilai Akhir", s: 3 },
               { v: "Nilai e-Rapor", s: 3 },
               { v: "Status KKTP", s: 3 },
@@ -2618,6 +2811,9 @@
                 { v: s.nama, s: 4 },
                 { v: Number(s.formatif.toFixed(2)), t: "n", s: 6 },
                 { v: Number(s.sumatif.toFixed(2)), t: "n", s: 6 },
+                { v: Number(s.totalPertemuan ?? 0), t: "n", s: 5 },
+                { v: Number(s.jumlahHadir ?? 0), t: "n", s: 5 },
+                { v: Number.isFinite(Number(s.nilaiKehadiran)) ? Number(Number(s.nilaiKehadiran).toFixed(2)) : "-", s: 6 },
                 { v: Number(s.desimal.toFixed(2)), t: "n", s: 6 },
                 { v: Number(s.bulat), t: "n", s: 7 },
                 { v: s.tuntas ? "Tuntas" : "Belum Tuntas", s: 5 },
@@ -2737,6 +2933,7 @@
 
       // Inisialisasi Aplikasi (Dimulai dari Landing Page)
       loadPersistedState();
+      applyWeightsForMode();
       renderTpEditor();
       renderRecapTable();
       calculateAll();
